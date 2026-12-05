@@ -55,6 +55,15 @@
                     <h3 class="text-2xl font-bold text-slate-900 mb-2">登録完了！</h3>
                     <p id="assigned-id-text" class="hidden text-lg font-bold text-blue-700 mb-2"></p>
                     <p class="text-slate-600 mb-8 max-w-md mx-auto">Kintoneへの登録とLINE通知が完了しました。</p>
+                    <!-- ★ 工事依頼文（担当施工店がテクノホーム／ブリッジプラスのときだけ表示） -->
+                    <div id="requestTextArea" class="hidden text-left max-w-2xl mx-auto mb-8 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5">
+                        <div class="flex items-center justify-between gap-3 mb-2">
+                            <h4 id="requestTextTitle" class="text-base font-bold text-slate-900">工事依頼文</h4>
+                            <button type="button" id="requestCopyBtn" onclick="copyRequestText()" class="shrink-0 py-2 px-4 rounded-full text-sm font-bold text-white bg-green-600 hover:bg-green-700">コピー</button>
+                        </div>
+                        <p class="text-xs text-amber-700 mb-2">送信前に確認・修正してください：「新設／付替」、緯度経度、【要確認】の箇所。LINEのメンション（@担当者）は貼り付け後に付けてください。</p>
+                        <textarea id="requestText" rows="18" class="w-full border border-slate-300 rounded-md p-3 text-sm font-mono leading-relaxed bg-white"></textarea>
+                    </div>
                     <button onclick="location.reload()" class="w-full sm:w-auto inline-flex justify-center py-3 px-8 border border-transparent shadow-sm text-sm font-bold rounded-full text-white bg-blue-600 hover:bg-blue-700 transition-colors">続けて入力する</button>
                 </div>
 
@@ -1001,6 +1010,150 @@
             });
         }
 
+        // ★ 工事依頼文の自動作成（テクノホーム／ブリッジプラス）
+        //   文面はLINEで実際に送っている依頼文の書式に合わせている
+        const REQUEST_SHOPS = ['テクノホーム', 'ブリッジプラス'];
+
+        function formatJpDate(value, withTime) {
+            if (!value) return '';
+            const [datePart, timePart] = String(value).split('T');
+            const [y, m, d] = datePart.split('-').map(Number);
+            if (!y || !m || !d) return '';
+            const w = '日月火水木金土'[new Date(y, m - 1, d).getDay()];
+            let s = `${m}/${d}(${w})`;
+            if (withTime && timePart) {
+                const [hh, mm] = timePart.split(':');
+                s += ` ${Number(hh)}:${mm}〜`;
+            }
+            return s;
+        }
+
+        function buildConstructionRequest(d) {
+            const p = d.selectedProducts || [];
+            const has = (id) => p.indexOf(id) !== -1;
+            const nameLine = d.furigana ? `${d.contractorName}(${d.furigana})` : d.contractorName;
+            const survey = formatJpDate(d.surveyDate, true) || '【要確認】';
+            const construction = d.isConstructionUndecided ? '未定' : (formatJpDate(d.constructionDate, false) || '【要確認】');
+            const join = (...xs) => xs.filter(x => x !== undefined && x !== null && String(x).trim() !== '').join(' ');
+            const hemsName = d.hemsManufacturer || '';
+
+            // 工事内容（新設／付替は送信前に要確認）
+            const works = [];
+            if (has('solar'))   works.push('パネル新設');
+            if (has('battery')) works.push('蓄電池新設');
+            if (has('ecocute')) works.push('EQ新設');
+            if (has('v2h'))     works.push('V2H新設');
+            if (has('ih'))      works.push('IH新設');
+            if (has('hems'))    works.push('HEMS');
+
+            // 補助金
+            const subs = (d.subsidies || []).map(s => {
+                if (s === '東京都蓄電池補助金' && d.isDrJissho) return s + ' DR使用';
+                if (s === '市区町村補助金' && d.municipalSubsidyAreaText) return `${s}（${d.municipalSubsidyAreaText}）`;
+                return s;
+            });
+            const sellTo = d.powerPurchaser === '新電力' ? (d.powerCompanyName || '新電力') : (d.powerPurchaser || '');
+
+            if (d.constructionShop === 'テクノホーム') {
+                const items = [];
+                if (has('solar'))   items.push('パネル: ' + join(d.solarManufacturer, d.solarCapacity ? d.solarCapacity + 'kW' : ''));
+                if (has('battery')) items.push('蓄電池: ' + join(d.batteryManufacturer, d.batteryCapacity ? d.batteryCapacity + 'kWh' : '', d.batteryModel));
+                if (has('ecocute')) items.push('EQ: ' + join(d.ecoCuteManufacturer, d.ecoCuteModel, d.ecoCuteCapacity ? d.ecoCuteCapacity + 'L' : ''));
+                if (has('v2h'))     items.push('V2H: ' + join(d.v2hManufacturer));
+                if (has('ih'))      items.push('IH: ' + join(d.ihManufacturer));
+                if (has('hems'))    items.push('HEMS ' + hemsName);
+                return [
+                    '【工事依頼】',
+                    `名前: ${nameLine}`,
+                    `住所: ${d.address}`,
+                    '(緯度経度：【要確認】)',
+                    `電話: ${d.phone}`,
+                    '',
+                    '内容',
+                    ...works,
+                    '',
+                    '商品',
+                    ...items,
+                    '',
+                    '現調',
+                    survey,
+                    '工事日',
+                    construction,
+                    '',
+                    '備考',
+                    ...(d.notes ? [d.notes] : []),
+                    ...(subs.length ? ['補助金: ' + subs.join('、')] : []),
+                    'よろしくお願いいたします🙇‍♂️'
+                ].join('\n');
+            }
+
+            // ブリッジプラス
+            const items = [];
+            if (has('solar'))   items.push('太陽光 ' + join(d.solarManufacturer, d.solarCapacity ? d.solarCapacity + 'kw' : ''));
+            if (has('battery')) items.push('蓄電池 ' + join(d.batteryManufacturer, d.batteryCapacity ? d.batteryCapacity + 'kwh' : '', d.batteryModel));
+            if (has('ecocute')) items.push('エコキュート ' + join(d.ecoCuteManufacturer, d.ecoCuteModel, d.ecoCuteCapacity ? d.ecoCuteCapacity + 'L' : ''));
+            if (has('v2h'))     items.push('V2H ' + join(d.v2hManufacturer));
+            if (has('ih'))      items.push('IH ' + join(d.ihManufacturer));
+            if (has('hems'))    items.push('HEMS ' + hemsName);
+            const postal = d.postalCode ? '〒' + d.postalCode + ' ' : '';
+            return [
+                '【ご依頼案件】',
+                '',
+                '・販売店名：レオフォース',
+                `・お客様名（フルネーム）：${nameLine}`,
+                `・電話番号：${d.phone}`,
+                `・住所：${postal}${d.address}`,
+                '・住所(緯度経度)：【要確認】',
+                '',
+                '・商材：',
+                ...items,
+                '',
+                `◉現地調査日：${survey}`,
+                '',
+                `◉工事日 : ${construction}`,
+                '',
+                '・深夜or自家消費orAI：AI',
+                '・屋内or屋外：屋外',
+                '・既設の有無：【要確認】',
+                '・既設商材：',
+                '',
+                '・補助金：' + (subs.length ? '有' : '無'),
+                ...subs,
+                '',
+                '◉売電の有無',
+                sellTo ? '有' : '【要確認】',
+                '◉契約電力会社',
+                '【要確認】',
+                '',
+                '・備考：',
+                ...works.map(w => w === 'HEMS' ? 'HEMS新設' : w),
+                ...(d.notes ? [d.notes] : []),
+                '',
+                'ご対応宜しくお願い致します。'
+            ].join('\n');
+        }
+
+        function showConstructionRequest(d) {
+            const area = document.getElementById('requestTextArea');
+            if (REQUEST_SHOPS.indexOf(d.constructionShop) === -1) { area.classList.add('hidden'); return; }
+            document.getElementById('requestTextTitle').textContent = `工事依頼文（${d.constructionShop}）`;
+            document.getElementById('requestText').value = buildConstructionRequest(d);
+            area.classList.remove('hidden');
+        }
+
+        async function copyRequestText() {
+            const ta = document.getElementById('requestText');
+            const btn = document.getElementById('requestCopyBtn');
+            try {
+                await navigator.clipboard.writeText(ta.value);
+            } catch (e) {
+                ta.select();
+                document.execCommand('copy');
+            }
+            btn.textContent = 'コピーしました';
+            setTimeout(() => { btn.textContent = 'コピー'; }, 2000);
+        }
+
         // ★ 商流（他社名）の選択肢：他社が増えたらこの配列に追加する
         const PARTNER_COMPANIES = ['カインズ'];
         (function initPartnerCompanyOptions() {
@@ -1424,6 +1577,7 @@
                     assignedIdEl.classList.add('hidden');
                 }
 
+                showConstructionRequest(data);
                 document.getElementById('contract-form').classList.add('hidden');
                 document.getElementById('success-view').classList.remove('hidden');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
