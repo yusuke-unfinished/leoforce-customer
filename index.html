@@ -87,14 +87,10 @@
                         <!-- 商流（他社名）：契約種別「FIT」選択時のみ表示 → 工程管理表「他社案件」W列 -->
                         <div id="partnerCompanyArea" class="hidden bg-amber-50 p-4 rounded-md border border-amber-200">
                             <label class="block text-sm font-medium text-amber-900 mb-1">商流（他社名） <span class="text-red-500">*</span></label>
-                            <input type="text" id="partnerCompany" list="partnerCompanyList" autocomplete="off" class="block w-full border-slate-300 rounded-md shadow-sm py-3 px-3 border bg-white" placeholder="例：FIT FOUNDER">
-                            <datalist id="partnerCompanyList">
-                                <option value="FIT FOUNDER"></option>
-                                <option value="カインズ"></option>
-                                <option value="グローバルキャスト"></option>
-                                <option value="エナジー"></option>
-                            </datalist>
-                            <p class="mt-1 text-xs text-amber-800">他社案件として工程管理表の「他社案件」シートに登録されます。候補にない場合はそのまま入力してください。</p>
+                            <select id="partnerCompany" class="block w-full py-2 px-3 border border-slate-300 bg-white rounded-md shadow-sm h-12">
+                                <option value="">選択してください</option>
+                            </select>
+                            <p class="mt-1 text-xs text-amber-800">他社案件として工程管理表の「他社案件」シートに登録されます。</p>
                         </div>
 
                         <div class="grid grid-cols-1 gap-6 sm:grid-cols-2">
@@ -1005,6 +1001,18 @@
             });
         }
 
+        // ★ 商流（他社名）の選択肢：他社が増えたらこの配列に追加する
+        const PARTNER_COMPANIES = ['カインズ'];
+        (function initPartnerCompanyOptions() {
+            const sel = document.getElementById('partnerCompany');
+            PARTNER_COMPANIES.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                sel.appendChild(opt);
+            });
+        })();
+
         // 契約種別に応じて顧客ID欄を切り替える
         function updateCustomerIdField() {
             const type = document.getElementById('contractType').value;
@@ -1297,7 +1305,7 @@
                 const validationErrors = [];
                 if (contractTypeVal === '自社【AEON】' && !customerId) validationErrors.push('催事販売の場合、「顧客ID」をリストから選択してください。');
                 const partnerCompany = contractTypeVal === 'FIT' ? document.getElementById('partnerCompany').value.trim() : '';
-                if (contractTypeVal === 'FIT' && !partnerCompany) validationErrors.push('FIT（他社案件）の場合、「商流（他社名）」を入力してください。');
+                if (contractTypeVal === 'FIT' && !partnerCompany) validationErrors.push('FIT（他社案件）の場合、「商流（他社名）」を選択してください。');
                 if (selectedProducts.length === 0) validationErrors.push('「商材情報」を1つ以上選択してください。');
                 if (paymentMethod === '一括(1回)' && !paymentDate1) validationErrors.push('「入金予定日」を入力してください。');
                 if (paymentMethod === '一括(2回)') {
