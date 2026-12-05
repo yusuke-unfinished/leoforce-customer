@@ -75,7 +75,7 @@
                                     <option value="自社【AEON】">自社【AEON】</option>
                                     <option value="自社【WEB】">自社【WEB】</option>
                                     <option value="自社【アライアンス】">自社【アライアンス】</option>
-                                    <option value="FIT">FIT</option>
+                                    <option value="他社案件">他社案件</option>
                                 </select>
                             </div>
                             <div>
@@ -84,7 +84,7 @@
                             </div>
                         </div>
 
-                        <!-- 商流（他社名）：契約種別「FIT」選択時のみ表示 → 工程管理表「他社案件」W列 -->
+                        <!-- 商流（他社名）：契約種別「他社案件」選択時のみ表示 → 工程管理表「他社案件」W列 -->
                         <div id="partnerCompanyArea" class="hidden bg-amber-50 p-4 rounded-md border border-amber-200">
                             <label class="block text-sm font-medium text-amber-900 mb-1">商流（他社名） <span class="text-red-500">*</span></label>
                             <select id="partnerCompany" class="block w-full py-2 px-3 border border-slate-300 bg-white rounded-md shadow-sm h-12">
@@ -1020,8 +1020,8 @@
             const hint = document.getElementById('customerIdHint');
             const required = document.getElementById('customerIdRequired');
 
-            // 商流（他社名）欄は FIT のときだけ表示
-            document.getElementById('partnerCompanyArea').classList.toggle('hidden', type !== 'FIT');
+            // 商流（他社名）欄は 他社案件 のときだけ表示
+            document.getElementById('partnerCompanyArea').classList.toggle('hidden', type !== '他社案件');
 
             // 種別が変わったら選択と候補リストをリセット
             selectedCustomerId = '';
@@ -1053,7 +1053,7 @@
                     hint.textContent = formDataLoaded ? '送信時に自動採番されます。' : '次番号を読み込み中...';
                 }
             } else {
-                // WEB・FIT：採番なし
+                // WEB・他社案件：採番なし
                 input.readOnly = true;
                 input.classList.add('bg-slate-100', 'cursor-not-allowed');
                 input.value = '';
@@ -1304,8 +1304,8 @@
                 // バリデーション
                 const validationErrors = [];
                 if (contractTypeVal === '自社【AEON】' && !customerId) validationErrors.push('催事販売の場合、「顧客ID」をリストから選択してください。');
-                const partnerCompany = contractTypeVal === 'FIT' ? document.getElementById('partnerCompany').value.trim() : '';
-                if (contractTypeVal === 'FIT' && !partnerCompany) validationErrors.push('FIT（他社案件）の場合、「商流（他社名）」を選択してください。');
+                const partnerCompany = contractTypeVal === '他社案件' ? document.getElementById('partnerCompany').value.trim() : '';
+                if (contractTypeVal === '他社案件' && !partnerCompany) validationErrors.push('他社案件の場合、「商流（他社名）」を選択してください。');
                 if (selectedProducts.length === 0) validationErrors.push('「商材情報」を1つ以上選択してください。');
                 if (paymentMethod === '一括(1回)' && !paymentDate1) validationErrors.push('「入金予定日」を入力してください。');
                 if (paymentMethod === '一括(2回)') {
