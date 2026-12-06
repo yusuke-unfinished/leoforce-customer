@@ -54,6 +54,10 @@
                     </div>
                     <h3 class="text-2xl font-bold text-slate-900 mb-2">登録完了！</h3>
                     <p id="assigned-id-text" class="hidden text-lg font-bold text-blue-700 mb-2"></p>
+                    <div id="success-warning" class="hidden text-left max-w-2xl mx-auto mb-4 bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-900">
+                        <p class="font-bold mb-1">登録は完了しましたが、一部の処理で確認が必要です（再送信は不要です）</p>
+                        <p id="success-warning-text" class="whitespace-pre-wrap break-all"></p>
+                    </div>
                     <p class="text-slate-600 mb-8 max-w-md mx-auto">Kintoneへの登録とLINE通知が完了しました。</p>
                     <!-- ★ 工事依頼文（担当施工店がテクノホーム／ブリッジプラスのときだけ表示） -->
                     <div id="requestTextArea" class="hidden text-left max-w-2xl mx-auto mb-8 bg-slate-50 border border-slate-200 rounded-xl p-4 sm:p-5">
@@ -1383,6 +1387,30 @@
         // =========================================================
         // フォーム送信
         // =========================================================
+        // ★ 送信ID：通信が切れて再送信しても二重登録されないよう、同じ送信には同じIDを付ける
+        let currentSubmissionId = null;
+        function makeSubmissionId() {
+            if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+            return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+        }
+        const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+        // ★ 通信が切れたとき：GASに登録状況を問い合わせる（最大約90秒）
+        async function waitForSubmissionStatus(sid, onWait) {
+            let unknownCount = 0;
+            for (let i = 0; i < 18; i++) {
+                await sleep(5000);
+                if (onWait) onWait(i);
+                try {
+                    const res = await fetch(GAS_WEB_APP_URL + '?mode=status&sid=' + encodeURIComponent(sid));
+                    const st = await res.json();
+                    if (st.state === 'done') return { status: 'success', customerId: st.customerId || '', logs: [] };
+                    if (st.state === 'unknown' && ++unknownCount >= 3) return null;   // GASに届いていない
+                } catch (e) { /* 通信不調の間は待って再確認 */ }
+            }
+            return null;
+        }
+
         async function handleSubmit(event) {
             event.preventDefault();
             
@@ -1551,23 +1579,49 @@
                 data.bankFiles = bankB64;
                 data.otherFiles = otherB64;
 
-                const response = await fetch(GAS_WEB_APP_URL, {
-                    method: "POST",
-                    body: JSON.stringify(data),
-                    headers: { "Content-Type": "text/plain;charset=utf-8" }
-                });
+                if (!currentSubmissionId) currentSubmissionId = makeSubmissionId();
+                data.submissionId = currentSubmissionId;
+
+                let result = null;
+                let response = null;
+                try {
+                    response = await fetch(GAS_WEB_APP_URL, {
+                        method: "POST",
+                        body: JSON.stringify(data),
+                        headers: { "Content-Type": "text/plain;charset=utf-8" }
+                    });
+                } catch (netErr) {
+                    // iPhone等で処理後の応答受信中に通信が切れる（Load failed）→ 登録状況を確認する
+                    btnText.textContent = '登録状況を確認中...';
+                    result = await waitForSubmissionStatus(currentSubmissionId);
+                    if (!result) throw new Error('通信が途切れたため、登録状況を確認できませんでした。Slackの通知やシートを確認し、登録されていなければもう一度「契約を確定・報告する」を押してください（同じ送信は二重登録されません）。');
+                }
 
                 // GASの応答を読む。処理が速く終わった際などにリダイレクト先が404を返し
                 // 応答(JSON)が読めないことがあるが、サーバー側の登録は完了しているため
                 // その場合は「登録完了」として扱う（誤エラー表示・二重送信を防止）。
-                let result;
-                try {
-                    result = await response.json();
-                } catch (parseErr) {
-                    result = { status: 'success', customerId: (document.getElementById('customerId').value || '') };
+                if (!result) {
+                    try {
+                        result = await response.json();
+                    } catch (parseErr) {
+                        result = { status: 'success', customerId: (document.getElementById('customerId').value || '') };
+                    }
+                }
+                // 前回の送信がまだ処理中 → 完了を待つ
+                if (result.status === 'processing') {
+                    btnText.textContent = '登録状況を確認中...';
+                    result = await waitForSubmissionStatus(currentSubmissionId) || { status: 'success', customerId: '' };
                 }
                 if (result.status === 'error') throw new Error(result.message);
-                if (result.logs && result.logs.length > 0) throw new Error(result.logs.join('\n'));
+
+                // 登録は完了しているが一部でエラーがあった場合は、完了画面に警告として表示（再送信させない）
+                const warnBox = document.getElementById('success-warning');
+                if (result.logs && result.logs.length > 0) {
+                    document.getElementById('success-warning-text').textContent = result.logs.join('\n');
+                    warnBox.classList.remove('hidden');
+                } else {
+                    warnBox.classList.add('hidden');
+                }
 
                 const assignedIdEl = document.getElementById('assigned-id-text');
                 if (result.customerId) {
